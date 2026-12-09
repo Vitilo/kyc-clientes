@@ -35,8 +35,6 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
   <p class="hint">Acercá el código de barras del frente hasta que ocupe casi todo el ancho, con buena luz y sin reflejos. Se lee solo.</p>
   <button type="button" id="liveStop" class="secondary">Cancelar</button></div>
  <p id="scanStatus" class="status" role="status" aria-live="polite"></p>
- <div id="photoBox" hidden><p class="hint">¿La cámara en vivo no abre? Sacá una foto del frente del DNI:</p>
-  <label><input type="file" id="dniPhoto" accept="image/*" capture="environment"></label></div>
 </section>
 
 <section class="card" id="dataCard" hidden>
@@ -82,45 +80,31 @@ function stopLive(){clearTimeout(liveTimer);liveTimer=0;if(liveStream)liveStream
 function cameraError(err){const n=err?.name||'';
  if(n==='NotAllowedError'||n==='SecurityError')return '🚫 No hay permiso para la cámara. Permitila en la configuración del sitio y volvé a tocar el botón.';
  if(n==='NotReadableError'||n==='AbortError')return '⚠️ Otra app está usando la cámara. Cerrala y volvé a intentar.';
- return '⚠️ No se pudo abrir la cámara en vivo.';}
+ return '⚠️ No se pudo abrir la cámara. El escaneo con cámara es obligatorio: probá en Chrome o Safari y permití el acceso a la cámara.';}
 
 $('liveScan').addEventListener('click',async()=>{
  if(busy||liveStream)return;
- if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){say('🔒 Abrí este enlace en Chrome o Safari (no desde la vista previa de WhatsApp).');$('photoBox').hidden=false;return;}
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){say('🔒 Abrí este enlace en Chrome o Safari (no desde la vista previa de WhatsApp) para poder usar la cámara.');return;}
  say('📷 Abriendo la cámara… tocá “Permitir” si te lo pide.');$('liveScan').disabled=true;let stream;
  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});}
  catch(err){if(err?.name==='OverconstrainedError'||err?.name==='NotFoundError'){try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}catch(e2){err=e2;}}
-  if(!stream){$('liveScan').disabled=false;say(cameraError(err));$('photoBox').hidden=false;return;}}
+  if(!stream){$('liveScan').disabled=false;say(cameraError(err));return;}}
  $('liveScan').disabled=false;liveStream=stream;
  const track=stream.getVideoTracks()[0];try{if(track.getCapabilities?.().focusMode?.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch{}
  const video=$('liveVideo'),canvas=document.createElement('canvas');video.srcObject=stream;$('livePanel').hidden=false;$('liveScan').hidden=true;await video.play().catch(()=>{});
  say('🔍 Buscando el código de barras…');
- const started=Date.now();
  const tick=async()=>{
   if(liveStream!==stream)return;
   if(video.videoWidth){canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d',{willReadFrequently:true}).drawImage(video,0,0);let found;
    try{found=await readBarcode(canvas);}catch(err){if(liveStream===stream){stopLive();say('⚠️ '+err.message);}return;}
    if(liveStream!==stream)return;
    if(found){stopLive();const img=await toJpeg(canvas);canvas.width=canvas.height=0;say('');showResult(found,'camara',img);return;}}
-  if(Date.now()-started>25000)$('photoBox').hidden=false;
   liveTimer=setTimeout(tick,150);};
  tick();
 });
 $('liveStop').addEventListener('click',()=>{stopLive();say('');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveStream){stopLive();say('Se apagó la cámara al salir de la página. Tocá el botón para volver a escanear.');}});
 
-async function scaledImage(file){const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(2,2400/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);return c;}finally{URL.revokeObjectURL(url);}}
-$('dniPhoto').addEventListener('change',async()=>{
- const file=$('dniPhoto').files[0];if(!file||busy)return;
- if(!file.type.startsWith('image/')||file.size>20*1024*1024){say('⚠️ Usá una foto de hasta 20 MB.');return;}
- stopLive();busy=true;say('🔍 Buscando el código de barras en la foto…');let canvas,found=null,failed='';
- let img=null;
- try{found=await Promise.race([(async()=>{canvas=await scaledImage(file);const f=await readBarcode(canvas);if(f)img=await toJpeg(canvas);return f;})(),new Promise(r=>setTimeout(()=>r(null),20000))]);}
- catch(err){failed=err.message||'No se pudo leer la foto.';}
- finally{if(canvas)canvas.width=canvas.height=0;busy=false;$('dniPhoto').value='';}
- if(found){say('');showResult(found,'foto',img);}
- else say('⚠️ '+(failed||'No se encontró el código de barras. Sacá la foto del frente completo, derecho y sin reflejos.'));
-});
 
 $('rescan').addEventListener('click',()=>{if(sent)return;scan=null;$('dataCard').hidden=true;$('scanCard').hidden=false;say('');$('scanCard').scrollIntoView({behavior:'smooth'});});
 $('acepto').addEventListener('change',()=>{$('send').disabled=!$('acepto').checked||!scan;});
@@ -131,7 +115,7 @@ function newRef(){const b=new Uint8Array(4);crypto.getRandomValues(b);return 'KY
 $('kyc').addEventListener('submit',async e=>{
  e.preventDefault();if(sent||!scan||!$('acepto').checked)return;
  $('send').disabled=$('rescan').disabled=true;$('sendStatus').textContent='📤 Enviando…';
- const ref=newRef(),fecha=new Date().toISOString(),via=scan.via==='camara'?'cámara en vivo':'foto tomada con la cámara';
+ const ref=newRef(),fecha=new Date().toISOString(),via='cámara en vivo';
  const declaracion=`Verificación ${ref}\nNombre (leído del DNI): ${scan.nombre}\nDNI (leído del DNI): ${scan.dni}\nLectura: código de barras del DNI por ${via}\nAceptó: ${ACEPTACION}\nFecha del dispositivo: ${fecha}`;
  const record={referencia:ref,fechaDispositivo:fecha,declaracion,
   datos:{nombre:scan.nombre,documento:scan.dni,tipoDoc:'DNI argentino',paisDoc:'Argentina',domicilio:'No solicitado (formulario simple)',lecturaCodigo:true,via:scan.via,servicio:'Cambio de divisas y criptoactivos',fotoEnviadaPorMail:!!photo,formulario:'simple'},
