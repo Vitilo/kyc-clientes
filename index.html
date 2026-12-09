@@ -35,6 +35,7 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
   <p class="hint">Acercá el código de barras del frente hasta que ocupe casi todo el ancho, con buena luz y sin reflejos. Se lee solo.</p>
   <button type="button" id="liveStop" class="secondary">Cancelar</button></div>
  <p id="scanStatus" class="status" role="status" aria-live="polite"></p>
+ <button type="button" id="openOut" class="secondary" hidden>🌐 Abrir en el navegador para escanear</button>
 </section>
 
 <section class="card" id="dataCard" hidden>
@@ -82,13 +83,21 @@ function cameraError(err){const n=err?.name||'';
  if(n==='NotReadableError'||n==='AbortError')return '⚠️ Otra app está usando la cámara. Cerrala y volvé a intentar.';
  return '⚠️ No se pudo abrir la cámara. El escaneo con cámara es obligatorio: probá en Chrome o Safari y permití el acceso a la cámara.';}
 
+// Navegadores internos (WhatsApp, Instagram, Facebook…) a veces no dan la cámara: ofrecer pasar a Chrome/Safari con un toque.
+const UA=navigator.userAgent,IS_ANDROID=/Android/i.test(UA),IS_IOS=/iPhone|iPad|iPod/i.test(UA),IN_APP=/WhatsApp|FBAN|FBAV|Instagram|; wv\)|Line\//i.test(UA);
+function offerBrowser(){$('openOut').hidden=false;$('openOut').textContent=IS_ANDROID?'🌐 Abrir en Chrome para escanear':IS_IOS?'🌐 Abrir en Safari para escanear':'🌐 Abrir en el navegador para escanear';}
+$('openOut').addEventListener('click',async()=>{const url=location.href.split('#')[0];
+ if(IS_ANDROID){location.href='intent://'+url.replace(/^https?:\/\//,'')+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(url)+';end';return;}
+ if(IS_IOS){location.href='x-safari-'+url;}
+ setTimeout(async()=>{try{await navigator.clipboard.writeText(url);say('📋 Copié el enlace. Abrí Chrome o Safari, pegalo en la barra de direcciones y escaneá.');}catch{say('Tocá los tres puntos (⋮) o el botón compartir y elegí “Abrir en el navegador”.');}},900);});
+if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){say('🔒 Desde acá no se puede usar la cámara. Tocá el botón para abrir en el navegador.');offerBrowser();}
 $('liveScan').addEventListener('click',async()=>{
  if(busy||liveStream)return;
- if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){say('🔒 Abrí este enlace en Chrome o Safari (no desde la vista previa de WhatsApp) para poder usar la cámara.');return;}
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){say('🔒 Desde acá no se puede usar la cámara. Tocá el botón para abrir en el navegador.');offerBrowser();return;}
  say('📷 Abriendo la cámara… tocá “Permitir” si te lo pide.');$('liveScan').disabled=true;let stream;
  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});}
  catch(err){if(err?.name==='OverconstrainedError'||err?.name==='NotFoundError'){try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}catch(e2){err=e2;}}
-  if(!stream){$('liveScan').disabled=false;say(cameraError(err));return;}}
+  if(!stream){$('liveScan').disabled=false;say(cameraError(err));if(IN_APP||err?.name==='NotAllowedError')offerBrowser();return;}}
  $('liveScan').disabled=false;liveStream=stream;
  const track=stream.getVideoTracks()[0];try{if(track.getCapabilities?.().focusMode?.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch{}
  const video=$('liveVideo'),canvas=document.createElement('canvas');video.srcObject=stream;$('livePanel').hidden=false;$('liveScan').hidden=true;await video.play().catch(()=>{});
