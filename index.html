@@ -13,6 +13,8 @@ button{font:inherit;width:100%;min-height:56px;border:2px solid var(--ink);borde
 button:active{transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
 button:disabled{opacity:.45;cursor:not-allowed}
 button.secondary{background:#fff;min-height:46px;font-size:15px;margin-top:10px}
+.cam{position:relative}.frame{position:absolute;left:7%;right:7%;top:50%;aspect-ratio:1.586;transform:translateY(-50%);border:3px dashed #d4f84a;border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}
+#takePhoto{margin-top:10px}
 video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:14px;background:#000;margin-top:12px}
 .hint{font-size:13px;color:var(--muted)}
 .status{font-weight:700;min-height:1.2em}
@@ -30,10 +32,11 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
 
 <form id="kyc" autocomplete="off" novalidate>
 <section class="card" id="scanCard">
- <p class="step">1 · Escaneá el código de barras del frente de tu DNI</p>
+ <p class="step">1 · Escaneá tu DNI con la cámara</p>
  <button type="button" id="liveScan">📷 Escanear DNI</button>
- <div id="livePanel" hidden><video id="liveVideo" playsinline muted aria-label="Vista de la cámara"></video>
-  <p class="hint">Acercá el código de barras del frente hasta que ocupe casi todo el ancho, con buena luz y sin reflejos. Se lee solo.</p>
+ <div id="livePanel" hidden><div class="cam"><video id="liveVideo" playsinline muted aria-label="Vista de la cámara"></video><div id="dniFrame" class="frame" hidden></div></div>
+  <p class="hint" id="camHint">Paso 1 de 2: acercá el código de barras del frente hasta que ocupe casi todo el ancho, con buena luz y sin reflejos. Se lee solo.</p>
+  <button type="button" id="takePhoto" hidden>📸 Sacar foto del DNI completo</button>
   <button type="button" id="liveStop" class="secondary">Cancelar</button></div>
  <p id="scanStatus" class="status" role="status" aria-live="polite"></p>
  <button type="button" id="openOut" class="secondary" hidden>🌐 Abrir en el navegador para escanear</button>
@@ -61,7 +64,7 @@ const $=id=>document.getElementById(id);
 // Script de Google (en la cuenta del operador) que manda el mail con la foto, guarda la foto en Drive y anota la planilla.
 const SCRIPT_URL='https://script.google.com/macros/s/AKfycby2s4QB1pPgIxr6j0R61EUHab-qFfGu5_yB1YrW9g0UBfw2vFNUTjin5zHAjQRov8VJfA/exec';
 
-let scan=null,photo=null,busy=false,sent=false,liveStream=null,liveTimer=0,barcodeLoader,nativeDetector;
+let pendingScan=null,scan=null,photo=null,busy=false,sent=false,liveStream=null,liveTimer=0,barcodeLoader,nativeDetector;
 
 // PDF417 del frente del DNI. Actual: trámite@APELLIDO@NOMBRES@sexo@DNI@… · Anterior: @DNI@ejemplar@…@APELLIDO@NOMBRES@…
 function parseDniBarcode(text){const p=String(text||'').split('@').map(s=>s.trim());const old=p[0]==='';const surname=p[old?4:1],names=p[old?5:2],number=(p[old?1:4]||'').replace(/\D/g,'');const ok=s=>s&&/^[A-ZÁÉÍÓÚÜÑ][A-ZÁÉÍÓÚÜÑ .'-]*$/i.test(s);return p.length>=8&&ok(surname)&&ok(names)&&/^\d{7,8}$/.test(number)?{nombre:(names+' '+surname).toUpperCase(),dni:number,raw:String(text)}:null;}
@@ -77,7 +80,7 @@ async function readBarcode(canvas){
 function toJpeg(src){const k=Math.min(1,1600/Math.max(src.width,src.height));const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);c.getContext('2d').drawImage(src,0,0,c.width,c.height);return new Promise(res=>c.toBlob(b=>{c.width=c.height=0;res(b);},'image/jpeg',.82));}
 function say(t){$('scanStatus').textContent=t;}
 function showResult(found,via,img){scan={...found,via};photo=img||null;if($('photoPreview').src)URL.revokeObjectURL($('photoPreview').src);if(photo){$('photoPreview').src=URL.createObjectURL(photo);$('photoPreview').hidden=false;}else $('photoPreview').hidden=true;$('outNombre').textContent=found.nombre;$('outDni').textContent=found.dni;$('scanCard').hidden=true;$('dataCard').hidden=false;$('acepto').checked=false;$('send').disabled=true;$('sendStatus').textContent='';navigator.vibrate?.(80);$('dataCard').scrollIntoView({behavior:'smooth',block:'start'});}
-function stopLive(){clearTimeout(liveTimer);liveTimer=0;if(liveStream)liveStream.getTracks().forEach(t=>t.stop());liveStream=null;$('liveVideo').srcObject=null;$('livePanel').hidden=true;$('liveScan').hidden=false;}
+function stopLive(){clearTimeout(liveTimer);liveTimer=0;pendingScan=null;$('takePhoto').hidden=$('dniFrame').hidden=true;$('camHint').textContent='Paso 1 de 2: acercá el código de barras del frente hasta que ocupe casi todo el ancho, con buena luz y sin reflejos. Se lee solo.';if(liveStream)liveStream.getTracks().forEach(t=>t.stop());liveStream=null;$('liveVideo').srcObject=null;$('livePanel').hidden=true;$('liveScan').hidden=false;}
 function cameraError(err){const n=err?.name||'';
  if(n==='NotAllowedError'||n==='SecurityError')return '🚫 No hay permiso para la cámara. Permitila en la configuración del sitio y volvé a tocar el botón.';
  if(n==='NotReadableError'||n==='AbortError')return '⚠️ Otra app está usando la cámara. Cerrala y volvé a intentar.';
@@ -107,9 +110,24 @@ $('liveScan').addEventListener('click',async()=>{
   if(video.videoWidth){canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d',{willReadFrequently:true}).drawImage(video,0,0);let found;
    try{found=await readBarcode(canvas);}catch(err){if(liveStream===stream){stopLive();say('⚠️ '+err.message);}return;}
    if(liveStream!==stream)return;
-   if(found){stopLive();const img=await toJpeg(canvas);canvas.width=canvas.height=0;say('');showResult(found,'camara',img);return;}}
+   if(found){
+    // Código leído: la cámara sigue abierta para la foto del frente completo (paso 2), también obligatoria con la cámara.
+    canvas.width=canvas.height=0;pendingScan=found;navigator.vibrate?.(60);
+    $('camHint').textContent='Paso 2 de 2: alejá el DNI hasta que el frente completo (foto, nombre y número) entre en el recuadro, y tocá el botón.';
+    $('dniFrame').hidden=$('takePhoto').hidden=false;
+    say('✅ Código leído: '+found.nombre+' · DNI '+found.dni+'. Ahora sacá la foto del DNI completo.');return;}}
   liveTimer=setTimeout(tick,150);};
  tick();
+});
+$('takePhoto').addEventListener('click',async()=>{
+ const video=$('liveVideo'),found=pendingScan;if(!found||!liveStream||!video.videoWidth)return;
+ $('takePhoto').disabled=true;
+ const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d',{willReadFrequently:true}).drawImage(video,0,0);
+ // Si en la foto se llega a leer el código y es de otro DNI, se rechaza.
+ let again=null;try{again=await Promise.race([readBarcode(c),new Promise(r=>setTimeout(()=>r(null),2500))]);}catch{}
+ $('takePhoto').disabled=false;
+ if(again&&again.dni!==found.dni){c.width=c.height=0;say('⚠️ La foto es de otro DNI. Sacá la foto del mismo documento que escaneaste.');return;}
+ const img=await toJpeg(c);c.width=c.height=0;stopLive();say('');showResult(found,'camara',img);
 });
 $('liveStop').addEventListener('click',()=>{stopLive();say('');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveStream){stopLive();say('Se apagó la cámara al salir de la página. Tocá el botón para volver a escanear.');}});
@@ -136,7 +154,7 @@ $('kyc').addEventListener('submit',async e=>{
  const ref=newRef(),fecha=new Date().toISOString(),via='cámara en vivo';
  const foto64=photo?await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]||'');fr.onerror=()=>res('');fr.readAsDataURL(photo);}):'';
  let error='';
- try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI por '+via,aceptacion:ACEPTACION,acuerdo:ACUERDO,dispositivo:navigator.userAgent.slice(0,200),foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
+ try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI leído con la cámara en vivo + foto del frente completo tomada con la cámara',aceptacion:ACEPTACION,acuerdo:ACUERDO,dispositivo:navigator.userAgent.slice(0,200),foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
  if(error){$('sendStatus').textContent='⚠️ No se pudo enviar ('+error+'). Revisá tu conexión y tocá de nuevo.';$('send').disabled=$('rescan').disabled=false;return;}
  sent=true;$('kyc').hidden=true;$('doneCard').hidden=false;$('doneRef').textContent='Referencia: '+ref;window.scrollTo({top:0,behavior:'smooth'});
 });
