@@ -20,6 +20,7 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
 .data b{color:var(--muted);font-size:14px;align-self:center}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:650;font-size:15px;line-height:1.35}
 .check input{width:24px;height:24px;flex:none;margin-top:1px}
+.acuerdo{margin:0 0 14px;padding-left:22px;font-size:14.5px;line-height:1.4}.acuerdo li{margin:0 0 6px}
 .legal{font-size:12.5px;color:var(--muted);line-height:1.45}
 .done{text-align:center}.done .big{font-size:56px;margin:0}
 </style></head>
@@ -43,8 +44,9 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
  <img id="photoPreview" alt="Foto del DNI escaneado" hidden style="display:block;width:100%;border-radius:12px;margin:0 0 12px">
  <div class="data"><b>Nombre</b><span id="outNombre"></span><b>DNI</b><span id="outDni"></span></div>
  <p class="hint">Estos datos salen del DNI escaneado y no se pueden modificar. Si no son tuyos, volvé a escanear.</p>
- <label class="check"><input type="checkbox" id="acepto"><span>Acepto realizar operaciones de <b>cambio de divisas y criptoactivos</b> con Victor Abelardo Montoya Guardo y declaro que los fondos tienen origen lícito. Autorizo que mi nombre, mi DNI y la foto del documento escaneado se envíen al operador.</span></label>
- <p class="legal">El operador solo interviene en la operación de cambio acordada y no es parte ni garante de acuerdos con terceros. La foto del DNI se envía por correo al operador y se guarda en su Google Drive; no se publica. Responsable de los datos: Victor Abelardo Montoya Guardo, Bolivar 97. Podés pedir acceso, corrección o supresión por WhatsApp +54 9 387 473-9951.</p>
+ <p style="font-weight:800;margin:14px 0 6px">Acuerdo</p><ol id="acuerdo" class="acuerdo"></ol>
+ <label class="check"><input type="checkbox" id="acepto"><span>Leí el acuerdo, acepto todos sus puntos y declaro que son verdaderos.</span></label>
+ <p class="legal">El operador solo interviene en la operación de cambio acordada y no es parte ni garante de acuerdos con terceros. La foto del DNI y el certificado de este acuerdo se envían por correo al operador y se guardan en su Google Drive; no se publican. Responsable de los datos: Victor Abelardo Montoya Guardo, Bolivar 97. Podés pedir acceso, corrección o supresión por WhatsApp +54 9 387 473-9951.</p>
  <button type="submit" id="send" disabled>✅ Aceptar y enviar</button>
  <button type="button" id="rescan" class="secondary">🔄 Volver a escanear</button>
  <p id="sendStatus" class="status" role="status" aria-live="polite"></p>
@@ -116,7 +118,16 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveStream
 $('rescan').addEventListener('click',()=>{if(sent)return;scan=null;$('dataCard').hidden=true;$('scanCard').hidden=false;say('');$('scanCard').scrollIntoView({behavior:'smooth'});});
 $('acepto').addEventListener('change',()=>{$('send').disabled=!$('acepto').checked||!scan;});
 
-const ACEPTACION='Acepto realizar operaciones de cambio de divisas y criptoactivos con Victor Abelardo Montoya Guardo y declaro que los fondos tienen origen lícito. Autorizo que mi nombre, mi DNI y la foto del documento escaneado se envíen al operador.';
+// Puntos del acuerdo: se muestran al cliente y van textuales al certificado.
+const ACUERDO=[
+ 'Acepto realizar operaciones de cambio de divisas y criptoactivos con Victor Abelardo Montoya Guardo (el operador).',
+ 'Soy el titular de la cuenta bancaria, billetera virtual o billetera de criptoactivos que uso para enviar y recibir los fondos de estas operaciones.',
+ 'Los fondos y activos que utilizo tienen origen lícito y no están vinculados con lavado de activos, financiación del terrorismo ni otras actividades ilícitas.',
+ 'Opero por cuenta propia, soy mayor de 18 años y los datos que informo son verdaderos.',
+ 'Entiendo que el operador solo interviene en la operación de cambio acordada y no es parte ni garante de acuerdos que yo tenga con otras personas.',
+ 'Autorizo que mi nombre, mi número de DNI y la foto del documento tomada durante el escaneo se envíen al operador y se guarden en su Google Drive junto con este certificado.'];
+const ACEPTACION=ACUERDO.map((t,i)=>(i+1)+'. '+t).join('\n');
+for(const t of ACUERDO){const li=document.createElement('li');li.textContent=t;$('acuerdo').append(li);}
 function newRef(){const b=new Uint8Array(4);crypto.getRandomValues(b);return 'KYC-'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'-'+[...b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
 
 $('kyc').addEventListener('submit',async e=>{
@@ -125,7 +136,7 @@ $('kyc').addEventListener('submit',async e=>{
  const ref=newRef(),fecha=new Date().toISOString(),via='cámara en vivo';
  const foto64=photo?await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]||'');fr.onerror=()=>res('');fr.readAsDataURL(photo);}):'';
  let error='';
- try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI por '+via,aceptacion:ACEPTACION,foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
+ try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI por '+via,aceptacion:ACEPTACION,acuerdo:ACUERDO,dispositivo:navigator.userAgent.slice(0,200),foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
  if(error){$('sendStatus').textContent='⚠️ No se pudo enviar ('+error+'). Revisá tu conexión y tocá de nuevo.';$('send').disabled=$('rescan').disabled=false;return;}
  sent=true;$('kyc').hidden=true;$('doneCard').hidden=false;$('doneRef').textContent='Referencia: '+ref;window.scrollTo({top:0,behavior:'smooth'});
 });
