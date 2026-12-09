@@ -44,7 +44,7 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
  <div class="data"><b>Nombre</b><span id="outNombre"></span><b>DNI</b><span id="outDni"></span></div>
  <p class="hint">Estos datos salen del DNI escaneado y no se pueden modificar. Si no son tuyos, volvé a escanear.</p>
  <label class="check"><input type="checkbox" id="acepto"><span>Acepto realizar operaciones de <b>cambio de divisas y criptoactivos</b> con Victor Abelardo Montoya Guardo y declaro que los fondos tienen origen lícito. Autorizo que mi nombre, mi DNI y la foto del documento escaneado se envíen al operador.</span></label>
- <p class="legal">El operador solo interviene en la operación de cambio acordada y no es parte ni garante de acuerdos con terceros. La foto del DNI se envía por correo al operador (mediante el servicio FormSubmit) y no se publica. Responsable de los datos: Victor Abelardo Montoya Guardo, Bolivar 97. Podés pedir acceso, corrección o supresión por WhatsApp +54 9 387 473-9951.</p>
+ <p class="legal">El operador solo interviene en la operación de cambio acordada y no es parte ni garante de acuerdos con terceros. La foto del DNI se envía por correo al operador y se guarda en su Google Drive; no se publica. Responsable de los datos: Victor Abelardo Montoya Guardo, Bolivar 97. Podés pedir acceso, corrección o supresión por WhatsApp +54 9 387 473-9951.</p>
  <button type="submit" id="send" disabled>✅ Aceptar y enviar</button>
  <button type="button" id="rescan" class="secondary">🔄 Volver a escanear</button>
  <p id="sendStatus" class="status" role="status" aria-live="polite"></p>
@@ -56,10 +56,8 @@ video{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:1
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-// Registro en Supabase (clave pública anon: solo puede llamar a registrar_declaracion_kyc).
-const KYC_DB={url:'https://jsmqxlxilllqyyqawizw.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzbXF4bHhpbGxscXl5cWF3aXp3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjIzMjI2OTUsImV4cCI6MjA3Nzg5ODY5NX0.gOOHQjxId89Ik6PYY6IcQr163u27bczdUhT19oNRnAY'};
-// Aviso por mail al operador (FormSubmit). El primer envío llega como mail de activación: hay que confirmarlo una vez.
-const NOTIFY_URL='https://formsubmit.co/ajax/victormontoyag87@gmail.com';
+// Script de Google (en la cuenta del operador) que manda el mail con la foto, guarda la foto en Drive y anota la planilla.
+const SCRIPT_URL='https://script.google.com/macros/s/AKfycby2s4QB1pPgIxr6j0R61EUHab-qFfGu5_yB1YrW9g0UBfw2vFNUTjin5zHAjQRov8VJfA/exec';
 
 let scan=null,photo=null,busy=false,sent=false,liveStream=null,liveTimer=0,barcodeLoader,nativeDetector;
 
@@ -125,16 +123,10 @@ $('kyc').addEventListener('submit',async e=>{
  e.preventDefault();if(sent||!scan||!$('acepto').checked)return;
  $('send').disabled=$('rescan').disabled=true;$('sendStatus').textContent='📤 Enviando…';
  const ref=newRef(),fecha=new Date().toISOString(),via='cámara en vivo';
- const declaracion=`Verificación ${ref}\nNombre (leído del DNI): ${scan.nombre}\nDNI (leído del DNI): ${scan.dni}\nLectura: código de barras del DNI por ${via}\nAceptó: ${ACEPTACION}\nFecha del dispositivo: ${fecha}`;
- const record={referencia:ref,fechaDispositivo:fecha,declaracion,
-  datos:{nombre:scan.nombre,documento:scan.dni,tipoDoc:'DNI argentino',paisDoc:'Argentina',domicilio:'No solicitado (formulario simple)',lecturaCodigo:true,via:scan.via,servicio:'Cambio de divisas y criptoactivos',fotoEnviadaPorMail:!!photo,formulario:'simple'},
-  aceptaciones:{tratamientoDatos:true,operarConElOperador:true,licitud:true,texto:ACEPTACION}};
- const toDb=fetch(KYC_DB.url+'/rest/v1/rpc/registrar_declaracion_kyc',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',apikey:KYC_DB.key,Authorization:'Bearer '+KYC_DB.key},body:JSON.stringify({p:record})}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);});
- const mailData=new FormData();for(const [k,v] of Object.entries({_subject:`✅ DNI escaneado: ${scan.nombre} · ${scan.dni}`,_template:'table',_captcha:'false',Referencia:ref,Nombre:scan.nombre,DNI:scan.dni,Lectura:'Código de barras del DNI por '+via,Servicio:'Cambio de divisas y criptoactivos','Aceptó operar con Victor':'Sí',Texto_aceptado:ACEPTACION,Fecha:new Date().toLocaleString('es-AR')}))mailData.append(k,v);
- if(photo)mailData.append('attachment',new File([photo],'dni-'+scan.dni+'-'+ref+'.jpg',{type:'image/jpeg'}));
- const toMail=fetch(NOTIFY_URL,{method:'POST',headers:{Accept:'application/json'},body:mailData}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok||j.success==='false'||j.success===false)throw new Error(j.message||('HTTP '+r.status));});
- const [db,mail]=await Promise.allSettled([toDb,toMail]);
- if(db.status==='rejected'&&mail.status==='rejected'){$('sendStatus').textContent='⚠️ No se pudo enviar. Revisá tu conexión y tocá de nuevo.';$('send').disabled=$('rescan').disabled=false;return;}
+ const foto64=photo?await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]||'');fr.onerror=()=>res('');fr.readAsDataURL(photo);}):'';
+ let error='';
+ try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI por '+via,aceptacion:ACEPTACION,foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
+ if(error){$('sendStatus').textContent='⚠️ No se pudo enviar ('+error+'). Revisá tu conexión y tocá de nuevo.';$('send').disabled=$('rescan').disabled=false;return;}
  sent=true;$('kyc').hidden=true;$('doneCard').hidden=false;$('doneRef').textContent='Referencia: '+ref;window.scrollTo({top:0,behavior:'smooth'});
 });
 </script>
