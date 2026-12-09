@@ -154,7 +154,7 @@ $('kyc').addEventListener('submit',async e=>{
  const ref=newRef(),fecha=new Date().toISOString(),via='cámara en vivo';
  const foto64=photo?await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]||'');fr.onerror=()=>res('');fr.readAsDataURL(photo);}):'';
  let error='';
- try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI leído con la cámara en vivo + foto del frente completo tomada con la cámara',aceptacion:ACEPTACION,acuerdo:ACUERDO,dispositivo:navigator.userAgent.slice(0,200),foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
+ try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({clave:'iBMjMiMNmhVSsMXNGmCWz4Pp',referencia:ref,fecha,nombre:scan.nombre,dni:scan.dni,lectura:'Código de barras del DNI leído con la cámara en vivo + foto del frente completo tomada con la cámara',aceptacion:ACEPTACION,acuerdo:ACUERDO,dispositivo:navigator.userAgent.slice(0,200),foto:foto64})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)error=j.error||('HTTP '+r.status);}catch(err){error=err.message||'sin conexión';}
  if(error){$('sendStatus').textContent='⚠️ No se pudo enviar ('+error+'). Revisá tu conexión y tocá de nuevo.';$('send').disabled=$('rescan').disabled=false;return;}
  sent=true;$('kyc').hidden=true;$('doneCard').hidden=false;$('doneRef').textContent='Referencia: '+ref;window.scrollTo({top:0,behavior:'smooth'});
 });
